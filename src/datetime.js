@@ -97,7 +97,10 @@ function clone(inst, alts) {
     invalid: inst.invalid,
     wasHole: inst.wasHole,
   };
-  return new DateTime({ ...current, ...alts, old: current });
+  // An offset passed in alts was computed for the new timestamp, so there is no need to ask the zone
+  // again. Holes are the exception: their offset is derived instead of looked up.
+  const offsetIsKnown = isNumber(alts.o) && !alts.wasHole;
+  return new DateTime({ ...current, ...alts, old: current, offsetIsKnown });
 }
 
 // find the right offset a given local time. The o input is our guess, which determines which
@@ -152,17 +155,6 @@ function objToTS(obj, offset, zone) {
 // create a new DT instance by adding a duration, adjusting for DSTs
 function adjustTime(inst, dur) {
   const oPre = inst.o,
-    year = inst.c.year + Math.trunc(dur.years),
-    month = inst.c.month + Math.trunc(dur.months) + Math.trunc(dur.quarters) * 3,
-    c = {
-      ...inst.c,
-      year,
-      month,
-      day:
-        Math.min(inst.c.day, daysInMonth(year, month)) +
-        Math.trunc(dur.days) +
-        Math.trunc(dur.weeks) * 7,
-    },
     millisToAdd = Duration.fromObject({
       years: dur.years - Math.trunc(dur.years),
       quarters: dur.quarters - Math.trunc(dur.quarters),
@@ -173,10 +165,39 @@ function adjustTime(inst, dur) {
       minutes: dur.minutes,
       seconds: dur.seconds,
       milliseconds: dur.milliseconds,
-    }).as("milliseconds"),
-    localTS = objToLocalTS(c);
+    }).as("milliseconds");
 
-  let [ts, o, wasHole] = fixOffset(localTS, oPre, inst.zone);
+  let ts, o, wasHole;
+
+  if (
+    Math.trunc(dur.years) === 0 &&
+    Math.trunc(dur.quarters) === 0 &&
+    Math.trunc(dur.months) === 0 &&
+    Math.trunc(dur.weeks) === 0 &&
+    Math.trunc(dur.days) === 0 &&
+    // the calendar fields drop fractions of a millisecond, so only whole ones survive the round trip
+    Number.isInteger(inst.ts) &&
+    Number.isInteger(oPre) &&
+    !inst.wasHole
+  ) {
+    // the calendar date stays the same, so we already know its timestamp and offset
+    ts = inst.ts;
+    o = oPre;
+    wasHole = false;
+  } else {
+    const year = inst.c.year + Math.trunc(dur.years),
+      month = inst.c.month + Math.trunc(dur.months) + Math.trunc(dur.quarters) * 3,
+      c = {
+        ...inst.c,
+        year,
+        month,
+        day:
+          Math.min(inst.c.day, daysInMonth(year, month)) +
+          Math.trunc(dur.days) +
+          Math.trunc(dur.weeks) * 7,
+      };
+    [ts, o, wasHole] = fixOffset(objToLocalTS(c), oPre, inst.zone);
+  }
 
   if (millisToAdd !== 0) {
     ts += millisToAdd;
@@ -574,7 +595,11 @@ export default class DateTime {
       } else {
         // If an offset has been passed and we have not been called from
         // clone(), we can trust it and avoid the offset calculation.
-        const ot = isNumber(config.o) && !config.old ? config.o : zone.offset(this.ts);
+        // clone() also passes the offset of the old instance and tells us if it is a new one.
+        const ot =
+          isNumber(config.o) && (!config.old || config.offsetIsKnown)
+            ? config.o
+            : zone.offset(this.ts);
         c = tsToObj(this.ts, ot);
         invalid = Number.isNaN(c.year) ? new Invalid("invalid input") : null;
         c = invalid ? null : c;
