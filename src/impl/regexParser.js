@@ -15,8 +15,9 @@ import IANAZone from "../zones/IANAZone.js";
  * Two things go into parsing: a regex to match with and an extractor to take apart the groups in the match.
  * An extractor is just a function that takes a regex match array and returns a { year: ..., month: ... } object
  * parse() does the work of executing the regex and applying the extractor. It takes multiple regex/extractor pairs to try in sequence.
- * Extractors can take a "cursor" representing the offset in the match to look at. This makes it easy to combine extractors.
- * combineExtractors() does the work of combining them, keeping track of the cursor through multiple extractions.
+ * combineExtractors() builds an extractor out of several partial ones. A partial extractor takes the match, a "cursor"
+ * representing the offset in the match to look at and the shared output. It adds its values to out.vals, sets out.zone if
+ * it found a zone and returns the cursor for the next one.
  * Some extractions are super dumb and simpleParse and fromStrings help DRY them.
  */
 
@@ -28,19 +29,17 @@ function combineRegexes(...regexes) {
 }
 
 function combineExtractors(...extractors) {
-  return (m) =>
-    extractors
-      .reduce(
-        ([mergedVals, mergedZone, cursor], ex) => {
-          const [val, zone, next] = ex(m, cursor);
-          return [{ ...mergedVals, ...val }, zone || mergedZone, next];
-        },
-        [{}, null, 1]
-      )
-      .slice(0, 2);
+  return (m) => {
+    const out = { vals: {}, zone: null };
+    let cursor = 1;
+    for (let i = 0; i < extractors.length; i++) {
+      cursor = extractors[i](m, cursor, out);
+    }
+    return [out.vals, out.zone];
+  };
 }
 
-function parse(s, ...patterns) {
+function parse(s, patterns) {
   if (s == null) {
     return [null, null];
   }
@@ -55,14 +54,11 @@ function parse(s, ...patterns) {
 }
 
 function simpleParse(...keys) {
-  return (match, cursor) => {
-    const ret = {};
-    let i;
-
-    for (i = 0; i < keys.length; i++) {
-      ret[keys[i]] = parseInteger(match[cursor + i]);
+  return (match, cursor, out) => {
+    for (let i = 0; i < keys.length; i++) {
+      out.vals[keys[i]] = parseInteger(match[cursor + i]);
     }
-    return [ret, null, cursor + i];
+    return cursor + keys.length;
   };
 }
 
@@ -88,37 +84,35 @@ function int(match, pos, fallback) {
   return isUndefined(m) ? fallback : parseInteger(m);
 }
 
-function extractISOYmd(match, cursor) {
-  const item = {
-    year: int(match, cursor),
-    month: int(match, cursor + 1, 1),
-    day: int(match, cursor + 2, 1),
-  };
-
-  return [item, null, cursor + 3];
+function extractISOYmd(match, cursor, { vals }) {
+  vals.year = int(match, cursor);
+  vals.month = int(match, cursor + 1, 1);
+  vals.day = int(match, cursor + 2, 1);
+  return cursor + 3;
 }
 
-function extractISOTime(match, cursor) {
-  const item = {
-    hours: int(match, cursor, 0),
-    minutes: int(match, cursor + 1, 0),
-    seconds: int(match, cursor + 2, 0),
-    milliseconds: parseMillis(match[cursor + 3]),
-  };
-
-  return [item, null, cursor + 4];
+function extractISOTime(match, cursor, { vals }) {
+  vals.hours = int(match, cursor, 0);
+  vals.minutes = int(match, cursor + 1, 0);
+  vals.seconds = int(match, cursor + 2, 0);
+  vals.milliseconds = parseMillis(match[cursor + 3]);
+  return cursor + 4;
 }
 
-function extractISOOffset(match, cursor) {
-  const local = !match[cursor] && !match[cursor + 1],
-    fullOffset = signedOffset(match[cursor + 1], match[cursor + 2]),
-    zone = local ? null : FixedOffsetZone.instance(fullOffset);
-  return [{}, zone, cursor + 3];
+function extractISOOffset(match, cursor, out) {
+  const local = !match[cursor] && !match[cursor + 1];
+  if (!local) {
+    out.zone = FixedOffsetZone.instance(signedOffset(match[cursor + 1], match[cursor + 2]));
+  }
+  return cursor + 3;
 }
 
-function extractIANAZone(match, cursor) {
-  const zone = match[cursor] ? IANAZone.create(match[cursor]) : null;
-  return [{}, zone, cursor + 1];
+function extractIANAZone(match, cursor, out) {
+  // a zone name takes precedence over the offset
+  if (match[cursor]) {
+    out.zone = IANAZone.create(match[cursor]);
+  }
+  return cursor + 1;
 }
 
 // ISO time parsing
@@ -281,18 +275,19 @@ const extractISOTimeAndOffset = combineExtractors(
   extractIANAZone
 );
 
+const isoDatePatterns = [
+  [isoYmdWithTimeExtensionRegex, extractISOYmdTimeAndOffset],
+  [isoWeekWithTimeExtensionRegex, extractISOWeekTimeAndOffset],
+  [isoOrdinalWithTimeExtensionRegex, extractISOOrdinalDateAndTime],
+  [isoTimeCombinedRegex, extractISOTimeAndOffset],
+];
+
 /*
  * @private
  */
 
 export function parseISODate(s) {
-  return parse(
-    s,
-    [isoYmdWithTimeExtensionRegex, extractISOYmdTimeAndOffset],
-    [isoWeekWithTimeExtensionRegex, extractISOWeekTimeAndOffset],
-    [isoOrdinalWithTimeExtensionRegex, extractISOOrdinalDateAndTime],
-    [isoTimeCombinedRegex, extractISOTimeAndOffset]
-  );
+  return parse(s, isoDatePatterns);
 }
 
 // ISO Interval parsing
@@ -317,38 +312,41 @@ const extractISOIntervalPartialDateAndTime = combineExtractors(
   extractIANAZone
 );
 
+const isoIntervalEndPatterns = [
+  [isoIntervalEndDateTime, extractISOIntervalPartialDateAndTime],
+  ...isoDatePatterns,
+];
+
 export function parseISOIntervalEnd(s) {
-  return parse(
-    s,
-    [isoIntervalEndDateTime, extractISOIntervalPartialDateAndTime],
-    [isoYmdWithTimeExtensionRegex, extractISOYmdTimeAndOffset],
-    [isoWeekWithTimeExtensionRegex, extractISOWeekTimeAndOffset],
-    [isoOrdinalWithTimeExtensionRegex, extractISOOrdinalDateAndTime],
-    [isoTimeCombinedRegex, extractISOTimeAndOffset]
-  );
+  return parse(s, isoIntervalEndPatterns);
 }
+
+const rfc2822Patterns = [[rfc2822, extractRFC2822]];
 
 export function parseRFC2822Date(s) {
-  return parse(preprocessRFC2822(s), [rfc2822, extractRFC2822]);
+  return parse(preprocessRFC2822(s), rfc2822Patterns);
 }
+
+const httpPatterns = [
+  [rfc1123, extractRFC1123Or850],
+  [rfc850, extractRFC1123Or850],
+  [ascii, extractASCII],
+];
 
 export function parseHTTPDate(s) {
-  return parse(
-    s,
-    [rfc1123, extractRFC1123Or850],
-    [rfc850, extractRFC1123Or850],
-    [ascii, extractASCII]
-  );
+  return parse(s, httpPatterns);
 }
+
+const isoDurationPatterns = [[isoDuration, extractISODuration]];
 
 export function parseISODuration(s) {
-  return parse(s, [isoDuration, extractISODuration]);
+  return parse(s, isoDurationPatterns);
 }
 
-const extractISOTimeOnly = combineExtractors(extractISOTime);
+const isoTimeOnlyPatterns = [[isoTimeOnly, combineExtractors(extractISOTime)]];
 
 export function parseISOTimeOnly(s) {
-  return parse(s, [isoTimeOnly, extractISOTimeOnly]);
+  return parse(s, isoTimeOnlyPatterns);
 }
 
 const sqlYmdWithTimeExtensionRegex = combineRegexes(sqlYmdRegex, sqlTimeExtensionRegex);
@@ -360,10 +358,11 @@ const extractISOTimeOffsetAndIANAZone = combineExtractors(
   extractIANAZone
 );
 
+const sqlPatterns = [
+  [sqlYmdWithTimeExtensionRegex, extractISOYmdTimeAndOffset],
+  [sqlTimeCombinedRegex, extractISOTimeOffsetAndIANAZone],
+];
+
 export function parseSQL(s) {
-  return parse(
-    s,
-    [sqlYmdWithTimeExtensionRegex, extractISOYmdTimeAndOffset],
-    [sqlTimeCombinedRegex, extractISOTimeOffsetAndIANAZone]
-  );
+  return parse(s, sqlPatterns);
 }
