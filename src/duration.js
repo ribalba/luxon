@@ -146,6 +146,33 @@ function durationToMillis(matrix, vals) {
   return sum;
 }
 
+/**
+ * Get the part of a Duration that DateTime math adds as an amount of time: the fractions of the calendar
+ * units plus all time units, in milliseconds. Always uses the casual conversions.
+ * This is `Duration.fromObject({ years: <fraction>, ..., milliseconds }).as("milliseconds")` without
+ * building the Durations. The order of the additions matters for floating point accuracy.
+ * @param {Duration} dur
+ * @return {number}
+ * @ignore
+ */
+export function timePartToMillis(dur) {
+  const { years, quarters, months, weeks, days } = dur;
+  // asNumber throws for anything that is not finite
+  const sum = snapFloatingPoint(
+    asNumber(years - Math.trunc(years)) * casualMatrix.years.milliseconds +
+      asNumber(quarters - Math.trunc(quarters)) * casualMatrix.quarters.milliseconds +
+      asNumber(months - Math.trunc(months)) * casualMatrix.months.milliseconds +
+      asNumber(weeks - Math.trunc(weeks)) * casualMatrix.weeks.milliseconds +
+      asNumber(days - Math.trunc(days)) * casualMatrix.days.milliseconds +
+      asNumber(dur.hours) * casualMatrix.hours.milliseconds +
+      asNumber(dur.minutes) * casualMatrix.minutes.milliseconds +
+      asNumber(dur.seconds) * casualMatrix.seconds.milliseconds +
+      asNumber(dur.milliseconds)
+  );
+  // like Duration#as, which reports 0 if the sum overflows
+  return Number.isFinite(sum) ? sum : 0;
+}
+
 // Remove all properties with a value of 0 from an object
 function removeZeroes(vals) {
   const newVals = {};

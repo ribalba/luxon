@@ -1,4 +1,4 @@
-import Duration from "./duration.js";
+import Duration, { timePartToMillis } from "./duration.js";
 import Interval from "./interval.js";
 import Settings from "./settings.js";
 import Info from "./info.js";
@@ -163,17 +163,7 @@ function adjustTime(inst, dur) {
         Math.trunc(dur.days) +
         Math.trunc(dur.weeks) * 7,
     },
-    millisToAdd = Duration.fromObject({
-      years: dur.years - Math.trunc(dur.years),
-      quarters: dur.quarters - Math.trunc(dur.quarters),
-      months: dur.months - Math.trunc(dur.months),
-      weeks: dur.weeks - Math.trunc(dur.weeks),
-      days: dur.days - Math.trunc(dur.days),
-      hours: dur.hours,
-      minutes: dur.minutes,
-      seconds: dur.seconds,
-      milliseconds: dur.milliseconds,
-    }).as("milliseconds"),
+    millisToAdd = timePartToMillis(dur),
     localTS = objToLocalTS(c);
 
   let [ts, o, wasHole] = fixOffset(localTS, oPre, inst.zone);
