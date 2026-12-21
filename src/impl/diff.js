@@ -1,26 +1,43 @@
 import Duration from "../duration.js";
+import { asNumber, objToLocalTS } from "./util.js";
 
-function dayDiff(earlier, later) {
-  const utcDayStart = (dt) => dt.toUTC(0, { keepLocalTime: true }).startOf("day").valueOf(),
-    ms = utcDayStart(later) - utcDayStart(earlier);
-  return Math.floor(Duration.fromMillis(ms).as("days"));
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+// the start of the local calendar date of dt, as if it were a date in UTC
+function utcDayStart(dt) {
+  return objToLocalTS({
+    year: dt.year,
+    month: dt.month,
+    day: dt.day,
+    hour: 0,
+    minute: 0,
+    second: 0,
+    millisecond: 0,
+  });
 }
 
-function highOrderDiffs(cursor, later, units) {
-  const differs = [
-    ["years", (a, b) => b.year - a.year],
-    ["quarters", (a, b) => b.quarter - a.quarter + (b.year - a.year) * 4],
-    ["months", (a, b) => b.month - a.month + (b.year - a.year) * 12],
-    [
-      "weeks",
-      (a, b) => {
-        const days = dayDiff(a, b);
-        return (days - (days % 7)) / 7;
-      },
-    ],
-    ["days", dayDiff],
-  ];
+// number of calendar days between the local dates, ignoring times and zones
+export function dayDiff(earlier, later) {
+  // UTC days all have the same length, so this is always a whole number.
+  // asNumber throws if one of the dates is out of range.
+  return asNumber(utcDayStart(later) - utcDayStart(earlier)) / MS_PER_DAY;
+}
 
+const differs = [
+  ["years", (a, b) => b.year - a.year],
+  ["quarters", (a, b) => b.quarter - a.quarter + (b.year - a.year) * 4],
+  ["months", (a, b) => b.month - a.month + (b.year - a.year) * 12],
+  [
+    "weeks",
+    (a, b) => {
+      const days = dayDiff(a, b);
+      return (days - (days % 7)) / 7;
+    },
+  ],
+  ["days", dayDiff],
+];
+
+function highOrderDiffs(cursor, later, units) {
   const results = {};
   const earlier = cursor;
   let lowestOrder, highWater;
