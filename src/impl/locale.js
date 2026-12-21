@@ -17,13 +17,44 @@ function getCachedLF(locString, opts = {}) {
   return dtf;
 }
 
+// Build a cache key for Intl options. This runs for every formatted date, so it avoids JSON.stringify for
+// the usual flat options. Strings carry their length, which separates them from other types with the same
+// text and keeps their content from being mistaken for the next option.
+function optionsKey(opts) {
+  let key = "";
+  for (const name in opts) {
+    const value = opts[name];
+    switch (typeof value) {
+      case "undefined":
+        // the same as not setting the option at all
+        break;
+      case "string":
+        key += `${name}=${value.length}:${value};`;
+        break;
+      case "boolean":
+      case "number":
+        key += `${name}=${value};`;
+        break;
+      default:
+        return JSON.stringify(opts);
+    }
+  }
+  return key;
+}
+
+// cache of {locString: {options key: DateTimeFormat}}
 const intlDTCache = new Map();
 function getCachedDTF(locString, opts = {}) {
-  const key = JSON.stringify([locString, opts]);
-  let dtf = intlDTCache.get(key);
+  let formatters = intlDTCache.get(locString);
+  if (formatters === undefined) {
+    formatters = new Map();
+    intlDTCache.set(locString, formatters);
+  }
+  const key = optionsKey(opts);
+  let dtf = formatters.get(key);
   if (dtf === undefined) {
     dtf = new Intl.DateTimeFormat(locString, opts);
-    intlDTCache.set(key, dtf);
+    formatters.set(key, dtf);
   }
   return dtf;
 }
@@ -222,7 +253,8 @@ class PolyNumberFormatter {
 
 class PolyDateFormatter {
   constructor(dt, intl, opts) {
-    this.opts = opts;
+    // our own copy, because we add the zone below
+    this.opts = { ...opts };
     this.originalZone = undefined;
 
     let z = undefined;
@@ -261,9 +293,8 @@ class PolyDateFormatter {
       this.originalZone = dt.zone;
     }
 
-    const intlOpts = { ...this.opts };
-    intlOpts.timeZone = intlOpts.timeZone || z;
-    this.dtf = getCachedDTF(intl, intlOpts);
+    this.opts.timeZone = this.opts.timeZone || z;
+    this.dtf = getCachedDTF(intl, this.opts);
   }
 
   format() {

@@ -105,8 +105,9 @@ export default class Formatter {
     return df.format();
   }
 
-  dtFormatter(dt, opts = {}) {
-    return this.loc.dtFormatter(dt, { ...this.opts, ...opts });
+  dtFormatter(dt, opts) {
+    // the date formatter makes its own copy
+    return this.loc.dtFormatter(dt, opts ? { ...this.opts, ...opts } : this.opts);
   }
 
   formatDateTime(dt, opts) {
