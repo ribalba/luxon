@@ -1,0 +1,45 @@
+---
+name: luxon test suite and benchmark
+author: didi@green-coding.io
+description: Runs the luxon Jest suite 10 time(s) in one worker and a benchmark with a fixed number of iterations
+
+custom_metrics:
+  tests_passed:
+    unit: tests
+  benchmark_operations:
+    unit: operations
+
+services:
+  library:
+    image: gmt-opt-luxon
+    build:
+      context: ..
+      dockerfile: gmt/Dockerfile
+    command: sleep infinity
+    environment:
+      TZ: "America/New_York"
+      LANG: "en_US.utf8"
+      CI: "1"
+
+flow:
+  - name: Prepare
+    container: library
+    hidden: true
+    commands:
+      - type: console
+        command: node gmt/jest.mjs 1
+        note: Fill the Jest transform cache
+
+  - name: Jest suite
+    container: library
+    commands:
+      - type: console
+        command: node gmt/jest.mjs 10
+        note: Run the test suite
+
+  - name: Benchmark
+    container: library
+    commands:
+      - type: console
+        command: node gmt/bench.mjs
+        note: Run the fixed-iteration benchmark

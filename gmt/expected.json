@@ -1,0 +1,93 @@
+{
+  "tests": 1222,
+  "benchmark": {
+    "local with numbers": {
+      "iterations": 866453,
+      "check": "dc28bc12f22ca0c3-89929379"
+    },
+    "local with numbers and zone": {
+      "iterations": 122972,
+      "check": "4aa1f85423f62a7c-1821143298"
+    },
+    "fromISO": {
+      "iterations": 379484,
+      "check": "d878b56c6e153be9-232783605"
+    },
+    "fromISO with zone": {
+      "iterations": 69334,
+      "check": "0efe83c45534871c-569910435"
+    },
+    "fromSQL": {
+      "iterations": 356110,
+      "check": "6c426c1d8f0645ca-813736059"
+    },
+    "fromFormat": {
+      "iterations": 100245,
+      "check": "0efe83c45534871c-988144854"
+    },
+    "fromFormat with zone": {
+      "iterations": 42802,
+      "check": "0efe83c45534871c-89679690"
+    },
+    "fromFormatParser": {
+      "iterations": 283451,
+      "check": "0efe83c45534871c-718793481"
+    },
+    "setZone": {
+      "iterations": 188766,
+      "check": "7902699be42c8a8e-2250714"
+    },
+    "toFormat": {
+      "iterations": 465039,
+      "check": "d14b99aead3a8c7a-7440624"
+    },
+    "toFormat with macro": {
+      "iterations": 518997,
+      "check": "7c473a910fc10042-2594985"
+    },
+    "toFormat in German": {
+      "iterations": 324370,
+      "check": "3ae6ed2b0007acc6-4439330"
+    },
+    "toISO": {
+      "iterations": 180816,
+      "check": "1fbfb2e5611868ba-5243664"
+    },
+    "toLocaleString": {
+      "iterations": 553003,
+      "check": "d915449d2bd6a4e7-11624121"
+    },
+    "plus": {
+      "iterations": 52781,
+      "check": "4293b7d7a27ca34f-640472226"
+    },
+    "startOf and endOf": {
+      "iterations": 19721,
+      "check": "45478a82ffcf8ccf-1205250096"
+    },
+    "diff": {
+      "iterations": 26783,
+      "check": "5d85be4cc5af40a7-21781660"
+    },
+    "toRelative": {
+      "iterations": 13538,
+      "check": "6faa883aa9730459-135380"
+    },
+    "toRelativeCalendar": {
+      "iterations": 4000,
+      "check": "aa870129fe081775-58632"
+    },
+    "Interval splitBy": {
+      "iterations": 7737,
+      "check": "4a44dc15364204a8-77370"
+    },
+    "Duration toFormat": {
+      "iterations": 125445,
+      "check": "84608ad283f24a7b-1379895"
+    },
+    "Info months and weekdays": {
+      "iterations": 1631548,
+      "check": "b1556dea32e9d0cd-206390822"
+    }
+  }
+}
