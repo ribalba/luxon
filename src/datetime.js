@@ -469,6 +469,19 @@ function quickDT(obj, opts) {
   return new DateTime({ ts, zone, loc, o, wasHole });
 }
 
+// Milliseconds below which a difference can't amount to one whole unit. The calendar units use their
+// shortest possible length minus two days, because the zones may change their offset in between (by up to
+// a day at the date line). Days are missing, since such a change can shorten them to nearly nothing.
+const shortestUnits = {
+  years: 363 * 24 * 60 * 60 * 1000,
+  quarters: 87 * 24 * 60 * 60 * 1000,
+  months: 26 * 24 * 60 * 60 * 1000,
+  weeks: 5 * 24 * 60 * 60 * 1000,
+  hours: 60 * 60 * 1000 - 1,
+  minutes: 60 * 1000 - 1,
+  seconds: 1000 - 1,
+};
+
 function diffRelative(start, end, opts) {
   const round = isUndefined(opts.round) ? true : opts.round,
     rounding = isUndefined(opts.rounding) ? "trunc" : opts.rounding,
@@ -491,7 +504,12 @@ function diffRelative(start, end, opts) {
     return format(differ(opts.unit), opts.unit);
   }
 
+  const distance = Math.abs(end - start);
   for (const unit of opts.units) {
+    // Diffs are expensive, so skip the ones that can't reach 1. For unknown units and invalid dates the
+    // comparison is false. The calendar can move on to the next unit after any amount of time.
+    if (!opts.calendary && distance < shortestUnits[unit]) continue;
+
     const count = differ(unit);
     if (Math.abs(count) >= 1) {
       return format(count, unit);
