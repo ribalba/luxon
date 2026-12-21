@@ -28,6 +28,7 @@ import {
   explainFromTokens,
   formatOptsToTokens,
   expandMacroTokens,
+  resetParserCache,
   TokenParser,
 } from "./impl/tokenParser.js";
 import {
@@ -1097,6 +1098,7 @@ export default class DateTime {
   static resetCache() {
     zoneOffsetTs = undefined;
     zoneOffsetGuessCache.clear();
+    resetParserCache();
   }
 
   // INFO

@@ -492,8 +492,38 @@ export function explainFromTokens(locale, input, format) {
   return parser.explainFromTokens(input);
 }
 
+// Programs usually parse many strings with a few formats, so keep the most recently built parsers.
+// They have no state of their own and are never handed out to the caller.
+const MAX_CACHED_PARSERS = 64;
+const parserCache = new Map();
+
+export function resetParserCache() {
+  parserCache.clear();
+}
+
+function getCachedParser(locale, format) {
+  // let the parser deal with anything that is not a proper format
+  if (typeof format !== "string") {
+    return new TokenParser(locale, format);
+  }
+
+  // the parser depends on the language, the numbering system and the calendar, all part of toString()
+  const key = `${locale.toString()}${format}`;
+  let parser = parserCache.get(key);
+  if (parser === undefined) {
+    parser = new TokenParser(locale, format);
+    if (parserCache.size >= MAX_CACHED_PARSERS) {
+      // Maps iterate in insertion order, so this is the oldest one
+      parserCache.delete(parserCache.keys().next().value);
+    }
+    parserCache.set(key, parser);
+  }
+  return parser;
+}
+
 export function parseFromTokens(locale, input, format) {
-  const { result, zone, specificOffset, invalidReason } = explainFromTokens(locale, input, format);
+  const parser = getCachedParser(locale, format);
+  const { result, zone, specificOffset, invalidReason } = parser.explainFromTokens(input);
   return [result, zone, specificOffset, invalidReason];
 }
 
