@@ -54,6 +54,57 @@ function partsOffset(dtf, date) {
   return filled;
 }
 
+// compute the offset in minutes of a zone at a valid date by asking Intl for the local time
+function computeOffset(zoneName, date) {
+  const dtf = makeDTF(zoneName);
+  let [year, month, day, adOrBc, hour, minute, second] = dtf.formatToParts
+    ? partsOffset(dtf, date)
+    : hackyOffset(dtf, date);
+
+  if (adOrBc === "BC") {
+    year = -Math.abs(year) + 1;
+  }
+
+  // because we're using hour12 and https://bugs.chromium.org/p/chromium/issues/detail?id=1025564&can=2&q=%2224%3A00%22%20datetimeformat
+  const adjustedHour = hour === 24 ? 0 : hour;
+
+  const asUTC = objToLocalTS({
+    year,
+    month,
+    day,
+    hour: adjustedHour,
+    minute,
+    second,
+    millisecond: 0,
+  });
+
+  let asTS = +date;
+  const over = asTS % 1000;
+  asTS -= over >= 0 ? over : 1000 + over;
+  return (asUTC - asTS) / (60 * 1000);
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+// about 11 years worth of distinct days per zone
+const MAX_CACHED_DAYS = 4096;
+
+// cache of {zoneName: {UTC day number: offset at the start of that day}}
+const dayOffsetCache = new Map();
+
+function offsetAtStartOfDay(zoneName, dayOffsets, dayNumber) {
+  let offset = dayOffsets.get(dayNumber);
+  if (offset === undefined) {
+    const date = new Date(dayNumber * MS_PER_DAY);
+    // the day after the last representable one has no offset
+    offset = isNaN(date) ? NaN : computeOffset(zoneName, date);
+    if (dayOffsets.size >= MAX_CACHED_DAYS) {
+      dayOffsets.clear();
+    }
+    dayOffsets.set(dayNumber, offset);
+  }
+  return offset;
+}
+
 const ianaZoneCache = new Map();
 /**
  * A zone identified by an IANA identifier, like America/New_York
@@ -79,6 +130,7 @@ export default class IANAZone extends Zone {
   static resetCache() {
     ianaZoneCache.clear();
     dtfCache.clear();
+    dayOffsetCache.clear();
   }
 
   /**
@@ -204,32 +256,19 @@ export default class IANAZone extends Zone {
 
     if (isNaN(date)) return NaN;
 
-    const dtf = makeDTF(this.name);
-    let [year, month, day, adOrBc, hour, minute, second] = dtf.formatToParts
-      ? partsOffset(dtf, date)
-      : hackyOffset(dtf, date);
-
-    if (adOrBc === "BC") {
-      year = -Math.abs(year) + 1;
+    const zoneName = this.name;
+    let dayOffsets = dayOffsetCache.get(zoneName);
+    if (dayOffsets === undefined) {
+      dayOffsets = new Map();
+      dayOffsetCache.set(zoneName, dayOffsets);
     }
 
-    // because we're using hour12 and https://bugs.chromium.org/p/chromium/issues/detail?id=1025564&can=2&q=%2224%3A00%22%20datetimeformat
-    const adjustedHour = hour === 24 ? 0 : hour;
-
-    const asUTC = objToLocalTS({
-      year,
-      month,
-      day,
-      hour: adjustedHour,
-      minute,
-      second,
-      millisecond: 0,
-    });
-
-    let asTS = +date;
-    const over = asTS % 1000;
-    asTS -= over >= 0 ? over : 1000 + over;
-    return (asUTC - asTS) / (60 * 1000);
+    // If the UTC day starts and ends with the same offset, that offset applies to the whole day.
+    // Otherwise there is a transition in between and we need the offset of the exact time.
+    const dayNumber = Math.floor(+date / MS_PER_DAY),
+      startOffset = offsetAtStartOfDay(zoneName, dayOffsets, dayNumber),
+      endOffset = offsetAtStartOfDay(zoneName, dayOffsets, dayNumber + 1);
+    return startOffset === endOffset ? startOffset : computeOffset(zoneName, date);
   }
 
   /**
