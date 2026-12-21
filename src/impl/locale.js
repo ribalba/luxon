@@ -169,7 +169,8 @@ function listStuff(loc, length, englishFn, intlFn) {
   } else if (mode === "en") {
     return englishFn(length);
   } else {
-    return intlFn(length);
+    // these lists are cached on the Locale, which is shared, so don't let callers modify them
+    return intlFn(length).slice();
   }
 }
 
@@ -337,6 +338,13 @@ const fallbackWeekSettings = {
   weekend: [6, 7],
 };
 
+// Locales never change after their creation except for their internal caches, so DateTimes and
+// Durations with the same settings share one. Each cache is limited to MAX_CACHED_LOCALES.
+const MAX_CACHED_LOCALES = 64;
+const specifiedLocaleCache = new Map(); // by locale string
+const defaultLocaleCache = new Map(); // by locale string, if neither the user nor Settings specified one
+const customLocaleCache = new Map(); // everything with a numbering system or a calendar
+
 /**
  * @private
  */
@@ -358,7 +366,32 @@ export default class Locale {
     const numberingSystemR = numberingSystem || Settings.defaultNumberingSystem;
     const outputCalendarR = outputCalendar || Settings.defaultOutputCalendar;
     const weekSettingsR = validateWeekSettings(weekSettings) || Settings.defaultWeekSettings;
-    return new Locale(localeR, numberingSystemR, outputCalendarR, weekSettingsR, specifiedLocale);
+
+    // custom week settings are objects and rarely used, so these Locales are not shared
+    if (weekSettingsR || typeof localeR !== "string") {
+      return new Locale(localeR, numberingSystemR, outputCalendarR, weekSettingsR, specifiedLocale);
+    }
+
+    // most Locales consist of nothing but the locale string, which saves us from building a key
+    let cache = specifiedLocale ? specifiedLocaleCache : defaultLocaleCache,
+      key = localeR;
+    if (numberingSystemR || outputCalendarR) {
+      cache = customLocaleCache;
+      key = `${specifiedLocale ? 1 : 0}\n${localeR}\n${numberingSystemR || ""}\n${
+        outputCalendarR || ""
+      }`;
+    }
+
+    let loc = cache.get(key);
+    if (loc === undefined) {
+      loc = new Locale(localeR, numberingSystemR, outputCalendarR, weekSettingsR, specifiedLocale);
+      if (cache.size >= MAX_CACHED_LOCALES) {
+        // Maps iterate in insertion order, so this is the oldest one
+        cache.delete(cache.keys().next().value);
+      }
+      cache.set(key, loc);
+    }
+    return loc;
   }
 
   static resetCache() {
@@ -368,6 +401,9 @@ export default class Locale {
     intlRelCache.clear();
     intlResolvedOptionsCache.clear();
     weekInfoCache.clear();
+    specifiedLocaleCache.clear();
+    defaultLocaleCache.clear();
+    customLocaleCache.clear();
   }
 
   static fromObject({ locale, numberingSystem, outputCalendar, weekSettings } = {}) {
