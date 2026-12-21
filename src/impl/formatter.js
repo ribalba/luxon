@@ -1,6 +1,6 @@
 import * as English from "./english.js";
 import * as Formats from "./formats.js";
-import { padStart } from "./util.js";
+import { padStart, roundTo } from "./util.js";
 
 function stringifyTokens(splits, tokenToString) {
   let s = "";
@@ -95,6 +95,17 @@ export default class Formatter {
     this.opts = formatOpts;
     this.loc = locale;
     this.systemLoc = null;
+    this.plainNumbers = null;
+  }
+
+  // whether numbers only need rounding and padding, i.e. there is nothing left to do for Intl
+  usesPlainNumbers() {
+    if (this.plainNumbers === null) {
+      this.plainNumbers =
+        this.loc.fastNumbers &&
+        Object.keys(this.opts).every((key) => key === "padTo" || key === "floor");
+    }
+    return this.plainNumbers;
   }
 
   formatWithSystemDefault(dt, opts) {
@@ -130,6 +141,12 @@ export default class Formatter {
     // we get some perf out of doing this here, annoyingly
     if (this.opts.forceSimple) {
       return padStart(n, p);
+    }
+
+    // The same result as below without creating a number formatter for each token.
+    if (!signDisplay && this.usesPlainNumbers()) {
+      const { padTo, floor } = this.opts;
+      return padStart(floor ? Math.floor(n) : roundTo(n, 3), p > 0 ? p : padTo || 0);
     }
 
     const opts = { ...this.opts };
